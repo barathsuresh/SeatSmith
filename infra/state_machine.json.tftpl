@@ -1,0 +1,65 @@
+{
+  "Comment": "SeatSmith: load event, solve or re-solve, save plan",
+  "StartAt": "Load",
+  "States": {
+    "Load": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${load_arn}", "Payload.$": "$" },
+      "OutputPath": "$.Payload",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 1.5, "JitterStrategy": "FULL" }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Failed" }],
+      "Next": "Mode"
+    },
+    "Mode": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.warm", "IsPresent": true, "Next": "WarmDone" },
+        { "Variable": "$.useResolve", "BooleanEquals": true, "Next": "Resolve" }
+      ],
+      "Default": "Solve"
+    },
+    "WarmDone": { "Type": "Succeed" },
+    "Solve": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${solve_arn}", "Payload.$": "$" },
+      "ResultSelector": { "r.$": "$.Payload" },
+      "ResultPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 1.5, "JitterStrategy": "FULL" }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Failed" }],
+      "Next": "Save"
+    },
+    "Resolve": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${resolve_arn}", "Payload.$": "$" },
+      "ResultSelector": { "r.$": "$.Payload" },
+      "ResultPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 1.5, "JitterStrategy": "FULL" }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Failed" }],
+      "Next": "Save"
+    },
+    "Save": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${save_arn}",
+        "Payload": { "eventId.$": "$.eventId", "mode.$": "$.mode", "rev.$": "$.rev", "result.$": "$.result.r" }
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 1, "MaxAttempts": 5, "BackoffRate": 1.5, "JitterStrategy": "FULL" }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Failed" }],
+      "End": true
+    },
+    "Failed": {
+      "Type": "Pass",
+      "Parameters": {
+        "ok": false,
+        "conflicts": [{ "code": "internal", "message": "The planner hit an internal error. Please try again.", "guests": [] }],
+        "assignment": {}, "tables": {}, "score": null, "unmet": [], "stats": {}
+      },
+      "End": true
+    }
+  }
+}

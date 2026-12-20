@@ -1,0 +1,6 @@
+rule,guest one,guest two,weight
+together,Rohan Sharma,Meera Sharma,
+apart,Uncle Raj,Uncle Vikram,
+prefer_same,Kavya Iyer,Rohan Sharma,3
+prefer_same,Sam Fernandes,Anita Rao,2
+prefer_apart,Uncle Raj,Dadaji Sharma,1

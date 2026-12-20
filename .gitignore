@@ -1,0 +1,15 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/.build/
+backend/dist/
+**/.venv/
+**/__pycache__/
+.pytest_cache/
+node_modules/
+frontend/dist/
+.env
+.env.local
+frontend/site.zip
+.claude/
