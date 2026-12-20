@@ -5,7 +5,7 @@ Wedding seating that settles itself. Paste in a guest list and a few rules, get 
 Built for AWS Winter Hacks (idea: *Shaadi Seating Solver*): a winter wedding where grandparents sit away from the draught, two uncles stay at separate tables, and the plan survives last-minute changes.
 
 - **Live app:** https://main.d5c54ghlf334q.amplifyapp.com (click **Try a demo wedding**)
-- **Demo video:** _add link_
+- **Demo video:** https://youtu.be/BEAxLkzum60
 
 ## What it does
 
