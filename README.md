@@ -49,7 +49,7 @@ Built for **AWS Winter Hacks** (WeMakeDevs × AWS Builder Center), idea: *Shaadi
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     U([Browser]) --> A[AWS Amplify<br>React app]
     U --> G[API Gateway<br>HTTP API]
     G --> API[Lambda: api]
