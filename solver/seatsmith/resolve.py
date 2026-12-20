@@ -68,7 +68,8 @@ def repair(p, previous, lam, rng, deadline):
                     oc[b][t] = oc[b].get(t, 0) + 1
     if p.tb:  # a new elder's warm seat is worth up to two moves, or the move penalty would keep late elders cold
         p.tb = [row if seated[b] else [w + 2 * lam if w else 0.0 for w in row] for b, row in enumerate(p.tb)]
-    order = sorted(range(nb), key=lambda b: (-p.size[b], -len(p.conf[b])))
+    warmth = lambda b: max((p.tb[b][t] for t in oc[b]), default=0) if p.tb else 0  # between equals, an elder who is already warm keeps the seat
+    order = sorted(range(nb), key=lambda b: (-p.size[b], -warmth(b), -len(p.conf[b])))
     st = State(p, lam, seated, oc)
     dirty = []
     for b in order:  # pin blobs whose seated members all sit at one table

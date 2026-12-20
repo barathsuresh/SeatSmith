@@ -105,3 +105,15 @@ def test_new_elder_displaces_one_guest_from_a_full_warm_table():
     assert r["assignment"]["late"] == "T1" and r["moved_count"] <= 2
     again = resolve(d, r["assignment"])
     assert again["moved_count"] == 0  # settled: the next re-plan does not undo it
+
+
+def test_new_apart_rule_moves_the_other_guest_not_the_warm_elder():
+    family = lambda ids, g: [{"id": i, "name": i, "group": g} for i in ids]
+    d = {"guests": [{"id": "e", "name": "e", "group": "G", "tags": ["elder"]}] + family(["m"], "M")
+                   + family(["g0", "g1", "g2"], "G") + family(["f0", "f1"], "F"),
+         "tables": [{"id": "T1", "capacity": 2, "warm": True}, {"id": "T2", "capacity": 4}, {"id": "T3", "capacity": 4}],
+         "constraints": [{"type": "apart", "a": "m", "b": "g0"}, {"type": "apart", "a": "e", "b": "m"}]}
+    prev = {"e": "T1", "m": "T1", "g0": "T3", "g1": "T3", "g2": "T3", "f0": "T2", "f1": "T2"}
+    r = resolve(d, prev)
+    assert r["ok"] and verify(d, r["assignment"]) == []
+    assert r["assignment"]["e"] == "T1" and r["moved_count"] == 1

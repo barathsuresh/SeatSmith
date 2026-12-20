@@ -46,7 +46,7 @@ Load test (`loadtest/load.py`, 200-guest events): 12 simultaneous users, 0 faile
 4. **Re-plan:** pin everyone whose rules did not change, place only the changed guests (with a short ejection chain to make room), and fall back to a full build that still prefers old seats. The objective subtracts a penalty per moved guest.
 5. An independent `verify()` re-checks every hard rule on every returned plan. Failures return conflicts, never an invalid plan.
 
-35 tests, including warm-table cases (elders fill warm seats, hard rules still win, no change when no table is warm) and generated exact-fit puzzles that have a known valid answer.
+36 tests, including warm-table cases (elders fill warm seats, hard rules still win, no change when no table is warm) and generated exact-fit puzzles that have a known valid answer.
 
 ## Where AWS fits
 
