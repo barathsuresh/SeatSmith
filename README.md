@@ -1,82 +1,182 @@
-# SeatSmith
+<h1 align="center">SeatSmith</h1>
 
-Wedding seating that settles itself. Paste in a guest list and a few rules, get a valid plan in a second or two, and when a family RSVPs late, **re-plan while moving as few people as possible**.
+<p align="center">
+  <b>Wedding seating that settles itself.</b><br>
+  Add your guests and a few rules, get a valid table plan in seconds,<br>
+  and when a family RSVPs late, re-plan while moving as few people as possible.
+</p>
 
-Built for AWS Winter Hacks (idea: *Shaadi Seating Solver*): a winter wedding where grandparents sit away from the draught, two uncles stay at separate tables, and the plan survives last-minute changes.
+<p align="center">
+  <a href="https://main.d5c54ghlf334q.amplifyapp.com"><b>Live app</b></a> &nbsp;·&nbsp;
+  <a href="https://youtu.be/BEAxLkzum60"><b>Demo video</b></a> &nbsp;·&nbsp;
+  <a href="#getting-started"><b>Run it yourself</b></a>
+</p>
 
-- **Live app:** https://main.d5c54ghlf334q.amplifyapp.com (click **Try a demo wedding**)
-- **Demo video:** https://youtu.be/BEAxLkzum60
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-7A2517"></a>
+  <img alt="Built on AWS" src="https://img.shields.io/badge/built%20on-AWS-E7A441">
+  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-555">
+  <img alt="React 19" src="https://img.shields.io/badge/react-19-555">
+</p>
 
-## What it does
+<p align="center">
+  <a href="https://youtu.be/BEAxLkzum60"><img src="docs/cover.png" alt="Watch the SeatSmith demo" width="720"></a>
+</p>
 
-| Input | Rule kinds |
+## The problem
+
+Seating a big wedding is a puzzle usually solved by hand. Families want to sit together, two uncles must never share a table, grandparents should be away from the winter draught, and everyone wants the same warm tables. Then someone RSVPs the night before, and one change unravels the whole plan.
+
+Built for **AWS Winter Hacks** (WeMakeDevs × AWS Builder Center), idea: *Shaadi Seating Solver*.
+
+## Features
+
+- **Hard rules that never break:** must sit together, must not sit together, table capacity.
+- **Soft preferences:** same table or different tables, with weights, and families kept close.
+- **Winter warm tables:** mark tables away from the draught, and guests tagged `elder` are steered to them.
+- **Minimal-move re-planning:** after a late RSVP, a drop-out or a new rule, see exactly who moved and from where.
+- **Plain-language conflicts:** "301 guests but only 20 seats across 2 tables", instead of a broken plan.
+- **CSV import** for guests and rules (see [`samples/`](samples/)), and a one-click 300-guest demo.
+
+![A generated plan: 300 guests seated, with warm tables marked](docs/plan.png)
+
+## Try it
+
+1. Open the [live app](https://main.d5c54ghlf334q.amplifyapp.com) and click **Try a demo wedding**.
+2. Click **Generate seating plan**.
+3. Add a late guest with the tag `elder`, then click **Add and re-plan**.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U([Browser]) --> A[AWS Amplify<br>React app]
+    U --> G[API Gateway<br>HTTP API]
+    G --> API[Lambda: api]
+    API --> D[(DynamoDB)]
+    API --> SF
+    subgraph SF [Step Functions Express]
+        L[Load] --> M{Plan exists?}
+        M -- no --> S[Solve]
+        M -- yes --> R[Re-solve]
+        S --> V[Save]
+        R --> V
+    end
+    L --> D
+    V --> D
+    EB[EventBridge<br>every 5 min] -. keep warm .-> API
+```
+
+| Service | Role |
 |---|---|
-| Guests (name, family, tags `VIP` / `elder` / `child`) | **Hard:** must sit together, must not sit together, table capacity |
-| Tables (count, per-table capacity, optional **warm** flag) | **Soft:** prefer same table, prefer different tables (weighted), keep a family on nearby tables, **seat `elder` guests at warm tables** (away from the draught) |
+| **Amplify Hosting** | Serves the web app |
+| **API Gateway** | HTTP API with CORS and per-route throttling |
+| **Lambda** | Python 3.12 on arm64: the API and each workflow step |
+| **Step Functions** | Runs Load, then Solve or Re-solve, then Save, with retries and a readable failure state |
+| **DynamoDB** | One on-demand table for events and plan versions, expiring after 7 days |
+| **EventBridge** | Scheduled ping to avoid cold starts |
+| **IAM, CloudWatch Logs** | Scoped roles and 7-day logs |
 
-Output: a plan, a soft score (preferences met, family pairs together, elders at a warm table), or a **plain-language conflict** when no valid plan exists ("301 guests but only 40 seats across 2 tables", "A must not sit with B, but both must sit with C").
+Two details worth knowing:
 
-**Winter warm tables:** mark tables near the heater as warm. Everyone wants them, so elders get a weighted preference (2 points each, the same as a weight-2 rule; an elder added late may displace up to two seated guests) and the solver spends the scarce warm seats within capacity and all hard rules. When warm seats run out or a rule wins, the plan says "elders at a warm table: X of Y".
+- Step Functions allows 256 KB per state and a large wedding exceeds that, so event data travels between steps **compressed**.
+- Plans are saved with **conditional writes**, so a slower plan built from older data never replaces a newer one. A second browser window notices changes within 15 seconds.
 
-Import guests and rules from CSV (`samples/`). Add or remove a guest or rule, press **Re-plan (keep seats)**, and see exactly who moved.
+## How the solver works
 
-## Numbers (measured)
+Pure Python with no solver libraries, in [`solver/`](solver/).
 
-Solver alone, one core, `python3 solver/bench.py`:
+1. **Merge** "must sit together" guests into blocks (union-find) and reject contradictions up front.
+2. **Construct** a valid plan by backtracking, most-constrained block first. Hard cases fall back to tabu search.
+3. **Improve** by moving and swapping blocks, scoring each change incrementally.
+4. **Re-plan** by pinning everyone whose rules did not change and placing only the rest, with a penalty for every guest moved.
+5. **Verify** every hard rule independently before a plan is returned.
+
+## Performance
+
+Solver alone on a laptop, one core (`python3 solver/bench.py`):
 
 | Guests | Tables | Rules | Solve (median / max) | Re-plan after 1 guest change | Guests moved |
-|---|---|---|---|---|---|
-| 50 | 5 | 31 | 39 / 43 ms | 10 ms | 0 |
-| 200 | 20 | 126 | 89 / 145 ms | 13 ms | 0 |
-| 400 | 40 | 266 | 224 / 261 ms | 14 ms | 0 |
+|---:|---:|---:|---:|---:|---:|
+| 50 | 5 | 31 | 37 / 41 ms | 9 ms | 0 |
+| 200 | 20 | 126 | 86 / 138 ms | 13 ms | 0 |
+| 400 | 40 | 266 | 215 / 251 ms | 13 ms | 0 |
 
-On AWS (400-guest demo, round trip through API Gateway, Step Functions and DynamoDB): **1.3 s median, 1.8 s worst** over 20 solves, 0.7 s median to re-plan, about 5 s for the very first request after a deploy or long idle (the keep-warm schedule avoids this).
+End to end on AWS (API Gateway, Step Functions, Lambda, DynamoDB):
 
-At the limit, live: 1000 guests, 100 tables and about 650 rules solve in **1.9 s median, 2.0 s worst** (12 runs) and re-plan in 1.0 s; with 2000 rules, 2.6 s.
+| Event size | Solve | Re-plan |
+|---|---|---|
+| 400 guests, 40 tables | 1.3 s median, 1.8 s worst | 0.7 s |
+| 1000 guests, 100 tables | 1.9 s median, 2.0 s worst | 1.0 s |
 
-Hard cases: 160/160 exact-fit puzzles with ~150 must-not-sit rules on 40-200 guests solved, worst 1.6 s.
+The first request after a deploy takes about 5 s (cold start).
 
-Load test (`loadtest/load.py`, 200-guest events): 12 simultaneous users, 0 failed plans. Capacity is limited by this project's Lambda concurrency quota of 10, so extra simultaneous plans queue (solve p95 about 8 s at 12 users). With 1000-guest events, 8 simultaneous users all succeed (worst 8.9 s) and 12 exceed the quota.
+**Concurrency:** this AWS project has a Lambda quota of 10. With 200-guest events, 12 simultaneous users had no failed plans. With 1000-guest events, 8 all succeeded and 12 exceeded the quota. See [`loadtest/load.py`](loadtest/load.py).
 
-## How the solver works (`solver/`, pure Python, no dependencies)
+## Getting started
 
-1. **Merge** "must sit together" guests into blobs (union-find) and reject contradictions up front.
-2. **Construct** a valid plan: backtracking, most-constrained blob first, with forward checking and a seat-waste prune. Hard instances fall back to tabu search (min-conflicts with a capacity penalty and restarts).
-3. **Improve** with hill-climbing: move a blob or swap two, with incremental scoring.
-4. **Re-plan:** pin everyone whose rules did not change, place only the changed guests (with a short ejection chain to make room), and fall back to a full build that still prefers old seats. The objective subtracts a penalty per moved guest.
-5. An independent `verify()` re-checks every hard rule on every returned plan. Failures return conflicts, never an invalid plan.
+**You need:** Python 3.12, Node 20.19 or newer, and for deployment, Terraform 1.5 or newer and the AWS CLI with credentials.
 
-36 tests, including warm-table cases (elders fill warm seats, hard rules still win, no change when no table is warm) and generated exact-fit puzzles that have a known valid answer.
-
-## Where AWS fits
-
-```
-Amplify (React app) -> API Gateway (HTTP API) -> Lambda "api" -> Step Functions Express
-                                                                  Load -> Solve | Resolve -> Save
-                                                                  (each a Lambda)       |
-                                                                                   DynamoDB
-```
-
-- **Amplify** hosts the front end.
-- **API Gateway + Lambda** handle events, guests, tables and rules.
-- **Step Functions (Express, synchronous)** runs generate and re-solve as a visible workflow: Load, then Solve or Resolve depending on whether a plan exists, then Save. Failures land in a Failed state and come back as a message. Data travels between states compressed, because Step Functions allows 256 KB per state and a full-size event is larger.
-- **DynamoDB** (one table, TTL 7 days) stores events and plan versions. Saves are conditional, so a slower plan built from older data can never replace a newer one. Each event carries a revision; a second browser window notices changes within 15 s.
-- **EventBridge** pings the functions every 5 minutes to avoid cold starts.
-- Everything is **Terraform** (`infra/`), one `make deploy`.
-
-## Run it
+### Test
 
 ```bash
-make test       # solver + backend tests (sets up backend/.venv on first run)
-make deploy     # build, then terraform apply (needs AWS credentials)
-cd frontend && ./deploy.sh      # build and publish the site to Amplify
-cd frontend && npm install && npm run dev      # local UI against the deployed API (.env.local)
+make test
 ```
 
-## Limits and honest notes
+Runs 36 solver tests and 33 backend tests (AWS is mocked), and sets up `backend/.venv` on first run. One timed puzzle test with very dense rules can occasionally fail on a busy machine.
 
-- No sign-in: an event is reachable by anyone with its link (the event id is in the address), and events expire after 7 days. Fine for a demo, not for real guest data.
-- Limits per event: 1000 guests, 2000 rules, 100 tables.
+### Run the web app locally
+
+```bash
+cd frontend
+cp .env.example .env.local   # points at the live API; change it to your own
+npm install
+npm run dev
+```
+
+### Deploy to your own AWS account
+
+```bash
+terraform -chdir=infra init
+make deploy                  # build the Lambda package, then terraform apply
+cd frontend
+npm install
+./deploy.sh                  # build the site and publish it to Amplify
+```
+
+Resources go to `us-east-1` by default (see `infra/variables.tf`). Remove everything with `make destroy`.
+
+## Project layout
+
+```
+solver/     seating solver, tests and benchmark
+backend/    Lambda handlers: API and workflow steps
+frontend/   React + Vite web app
+infra/      Terraform and the Step Functions definition
+loadtest/   concurrent-user load test
+samples/    example CSV files
+```
+
+## API
+
+| Method and path | Purpose |
+|---|---|
+| `POST /events`, `POST /demo` | Create a blank or demo event |
+| `GET /events/{id}`, `GET /events/{id}/status` | Read an event, or poll for changes |
+| `PUT /events/{id}/tables` | Set tables, capacities and warm flags |
+| `POST /events/{id}/guests`, `DELETE /events/{id}/guests/{gid}` | Add or remove guests |
+| `POST /events/{id}/constraints`, `DELETE /events/{id}/constraints/{cid}` | Add or remove rules |
+| `POST /events/{id}/solve`, `POST /events/{id}/resolve` | Plan from scratch, or re-plan keeping seats |
+
+## Limits
+
+- **No sign-in.** Anyone with an event's link can view and edit it, so do not use real guest data.
+- Events expire after 7 days.
+- Per event: 1000 guests, 2000 rules, 100 tables.
 - "Nearby tables" means neighbouring table numbers, not a drawn floor plan.
-- Soft optimisation is a heuristic (not provably optimal); hard rules are always verified.
-- Out of scope: drag-and-drop floor plans, payments, guest-facing invites, multi-user accounts.
+- Preferences are optimised heuristically, not proven optimal. Hard rules are always verified.
+- Not included: drag-and-drop floor plans, payments, guest invitations, multi-user accounts.
+
+## License
+
+[MIT](LICENSE) © 2026 Barath Suresh
